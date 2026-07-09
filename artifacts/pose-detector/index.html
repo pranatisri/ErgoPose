@@ -1,0 +1,2219 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pose Detector</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300..900;1,14..32,300..900&display=swap" rel="stylesheet">
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+      :root {
+        --bg:        #08080d;
+        --surface:   #0f0f18;
+        --surface2:  #161625;
+        --border:    rgba(255,255,255,0.07);
+        --border2:   rgba(255,255,255,0.12);
+        --text:      #d4d4e8;
+        --muted:     #5a5a78;
+        --accent:    #6366f1;
+        --accent2:   #8b5cf6;
+        --good:      #22c55e;
+        --bad:       #ef4444;
+        --warn:      #f59e0b;
+        --panel-w:   300px;
+        --header-h:  52px;
+        --gap:       12px;
+        --radius:    14px;
+      }
+
+      html, body {
+        width: 100%; height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'Inter', system-ui, sans-serif;
+        overflow: hidden;
+      }
+
+      /* ── Layout grid ──────────────────────────── */
+      #shell {
+        display: grid;
+        grid-template-rows: var(--header-h) 1fr;
+        grid-template-columns: 1fr var(--panel-w);
+        width: 100vw;
+        height: 100vh;
+        gap: 0;
+      }
+
+      /* ── Header ──────────────────────────────── */
+      #header {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        gap: 12px;
+      }
+
+      #header-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      #header-left svg { flex-shrink: 0; }
+
+      #header h1 {
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text);
+      }
+
+      #header-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      #calibrate-btn {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        letter-spacing: 0.02em;
+        box-shadow: 0 2px 12px rgba(99,102,241,0.35);
+        transition: opacity 0.2s, transform 0.15s;
+      }
+
+      #calibrate-btn.visible { display: flex; }
+      #calibrate-btn:hover   { opacity: 0.85; transform: translateY(-1px); }
+      #calibrate-btn:active  { transform: scale(0.97); }
+      #calibrate-btn.flash   { animation: calFlash 0.55s ease forwards; }
+
+      #stop-btn {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        background: var(--surface2);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid var(--border2);
+        border-radius: 8px;
+        cursor: pointer;
+        letter-spacing: 0.02em;
+        transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.15s;
+      }
+
+      #stop-btn.visible  { display: flex; }
+      #stop-btn:hover    { background: rgba(239,68,68,0.12); color: var(--bad); border-color: rgba(239,68,68,0.35); }
+      #stop-btn:active   { transform: scale(0.97); }
+      #stop-btn.resuming { background: rgba(34,197,94,0.1); color: var(--good); border-color: rgba(34,197,94,0.35); }
+      #stop-btn.resuming:hover { background: rgba(34,197,94,0.18); }
+
+      #start-break-btn {
+        display: none;
+        margin-top: 12px;
+        padding: 8px 18px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        letter-spacing: 0.02em;
+        box-shadow: 0 2px 12px rgba(99,102,241,0.35);
+        transition: opacity 0.2s, transform 0.15s;
+      }
+      #start-break-btn:hover  { opacity: 0.85; transform: translateY(-1px); }
+      #start-break-btn:active { transform: scale(0.97); }
+
+      @keyframes calFlash {
+        0%   { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+        45%  { background: linear-gradient(135deg, #16a34a, var(--good)); box-shadow: 0 0 22px rgba(34,197,94,0.6); }
+        100% { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+      }
+
+      #status-badge {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--muted);
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 5px 11px;
+        white-space: nowrap;
+      }
+
+      #status-dot {
+        width: 6px; height: 6px;
+        border-radius: 50%;
+        background: var(--muted);
+        flex-shrink: 0;
+        transition: background 0.3s, box-shadow 0.3s;
+      }
+
+      #status-dot.loading { background: var(--warn); }
+      #status-dot.active  { background: var(--good); box-shadow: 0 0 7px rgba(34,197,94,0.7); }
+      #status-dot.error   { background: var(--bad); }
+
+      /* ── Video area ──────────────────────────── */
+      #video-wrap {
+        grid-column: 1;
+        grid-row: 2;
+        position: relative;
+        background: #000;
+        overflow: hidden;
+      }
+
+      #webcam {
+        position: absolute;
+        inset: 0;
+        width: 100%; height: 100%;
+        object-fit: cover;
+        transform: scaleX(-1);
+      }
+
+      #overlay-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%; height: 100%;
+        transform: scaleX(-1);
+        pointer-events: none;
+      }
+
+      /* ── Start / error overlays ──────────────── */
+      #start-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: rgba(8,8,13,0.88);
+        backdrop-filter: blur(8px);
+        z-index: 10;
+        transition: opacity 0.45s ease;
+      }
+
+      #start-overlay.hidden { opacity: 0; pointer-events: none; }
+
+      #start-overlay p {
+        font-size: 14px;
+        color: var(--muted);
+        max-width: 260px;
+        text-align: center;
+        line-height: 1.65;
+      }
+
+      #start-btn {
+        padding: 11px 30px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+        box-shadow: 0 4px 20px rgba(99,102,241,0.38);
+        transition: opacity 0.2s, transform 0.15s;
+        letter-spacing: 0.02em;
+      }
+
+      #start-btn:hover  { opacity: 0.88; transform: translateY(-1px); }
+      #start-btn:active { transform: translateY(0); }
+
+      #error-overlay {
+        position: absolute;
+        inset: 0;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        background: rgba(8,8,13,0.93);
+        z-index: 20;
+      }
+
+      #error-overlay.visible { display: flex; }
+
+      #error-overlay p {
+        font-size: 14px;
+        color: var(--bad);
+        max-width: 300px;
+        text-align: center;
+        line-height: 1.6;
+      }
+
+      #error-overlay small { font-size: 12px; color: var(--muted); }
+
+      /* ── Right dashboard panel ───────────────── */
+      #panel {
+        grid-column: 2;
+        grid-row: 2;
+        display: flex;
+        flex-direction: column;
+        gap: var(--gap);
+        padding: var(--gap);
+        background: var(--surface);
+        border-left: 1px solid var(--border);
+        overflow-y: auto;
+        overflow-x: hidden;
+      }
+
+      .card {
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+      }
+
+      .card-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 12px;
+      }
+
+      /* ── Posture status card ─────────────────── */
+      #posture-card {
+        text-align: center;
+      }
+
+      #posture-status-text {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        transition: color 0.3s ease;
+        line-height: 1;
+        margin-bottom: 5px;
+      }
+
+      #posture-status-text.good   { color: var(--good); }
+      #posture-status-text.bad    { color: var(--bad); animation: badTextPulse 1.3s ease infinite; }
+      #posture-status-text.prompt { color: var(--accent2); font-size: 14px; font-weight: 600; }
+
+      @keyframes badTextPulse {
+        0%, 100% { opacity: 1; }
+        50%       { opacity: 0.7; }
+      }
+
+      #posture-sub-text {
+        font-size: 11px;
+        color: var(--muted);
+        min-height: 16px;
+        transition: color 0.3s;
+      }
+
+      /* ── Gauge card ──────────────────────────── */
+      #gauge-card { text-align: center; }
+
+      #gauge-svg-wrap {
+        position: relative;
+        width: 148px;
+        height: 148px;
+        margin: 0 auto 10px;
+      }
+
+      #gauge-svg {
+        width: 100%; height: 100%;
+        transform: rotate(-90deg);
+      }
+
+      #gauge-bg-arc {
+        fill: none;
+        stroke: var(--surface);
+        stroke-width: 13;
+      }
+
+      #gauge-fill-arc {
+        fill: none;
+        stroke: var(--bad);
+        stroke-width: 13;
+        stroke-linecap: round;
+        transition: stroke-dashoffset 0.25s linear, stroke 0.5s ease;
+        filter: url(#gaugeGlow);
+      }
+
+      #gauge-center {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+      }
+
+      #gauge-time {
+        font-size: 32px;
+        font-weight: 800;
+        line-height: 1;
+        color: var(--text);
+        transition: color 0.3s;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #gauge-time.bad { color: var(--bad); }
+
+      #gauge-unit {
+        font-size: 10px;
+        color: var(--muted);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-top: 2px;
+      }
+
+      #gauge-caption {
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      /* linear alert bar under gauge */
+      #alert-bar-wrap {
+        margin-top: 10px;
+        background: var(--surface);
+        border-radius: 6px;
+        height: 6px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+      }
+
+      #alert-bar {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #f59e0b, #ef4444);
+        border-radius: 6px;
+        transition: width 0.25s linear;
+        box-shadow: 0 0 8px rgba(239,68,68,0.5);
+      }
+
+      /* ── Stats card ─────────────────────────── */
+      .stat-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+      }
+
+      .stat-row:last-child { border-bottom: none; }
+
+      .stat-row .key { color: var(--muted); }
+      .stat-row .val {
+        font-weight: 600;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ── Session timer card ─────────────────── */
+      #session-clock {
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        color: var(--accent2);
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        margin-bottom: 5px;
+        text-shadow: 0 0 18px rgba(139,92,246,0.45);
+      }
+
+      #session-clock-sub {
+        font-size: 10px;
+        color: var(--muted);
+        text-align: center;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      /* ── Session length control ──────────────── */
+      #session-length-wrap {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+
+      #session-length-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 8px;
+      }
+
+      #session-length-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      #session-length-val {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--accent2);
+        font-variant-numeric: tabular-nums;
+      }
+
+      #session-length-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 4px;
+        border-radius: 4px;
+        background: linear-gradient(
+          to right,
+          var(--accent) 0%,
+          var(--accent) var(--fill, 13%),
+          var(--surface) var(--fill, 13%)
+        );
+        outline: none;
+        cursor: pointer;
+        transition: opacity 0.2s;
+      }
+
+      #session-length-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--accent2);
+        box-shadow: 0 0 0 3px rgba(139,92,246,0.25);
+        cursor: pointer;
+        transition: box-shadow 0.15s;
+      }
+
+      #session-length-slider::-webkit-slider-thumb:hover {
+        box-shadow: 0 0 0 5px rgba(139,92,246,0.35);
+      }
+
+      #session-length-slider::-moz-range-thumb {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: none;
+        background: var(--accent2);
+        box-shadow: 0 0 0 3px rgba(139,92,246,0.25);
+        cursor: pointer;
+      }
+
+      #session-length-slider:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+
+      #session-length-slider:disabled::-webkit-slider-thumb { cursor: not-allowed; }
+
+      #session-length-hint {
+        margin-top: 6px;
+        font-size: 10px;
+        color: var(--muted);
+        text-align: center;
+        font-style: italic;
+      }
+
+      /* ── Break overlay ───────────────────────── */
+      /* ── Micro-break overlay ───────────────────── */
+      #break-overlay {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8,8,13,0.94);
+        backdrop-filter: blur(16px);
+        z-index: 30;
+        animation: breakFadeIn 0.45s ease;
+      }
+      #break-overlay.visible { display: flex; }
+
+      @keyframes breakFadeIn {
+        from { opacity: 0; transform: scale(0.97); }
+        to   { opacity: 1; transform: scale(1); }
+      }
+
+      #break-modal {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        width: min(440px, 92%);
+        padding: 32px 28px 28px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        box-shadow: 0 24px 80px rgba(0,0,0,0.6);
+        text-align: center;
+      }
+
+      #break-title {
+        font-size: 22px;
+        font-weight: 900;
+        letter-spacing: 0.02em;
+        background: linear-gradient(135deg, var(--accent2), #c084fc);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+        line-height: 1.2;
+        margin: 0;
+      }
+
+      #break-step-indicator {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      /* Step progress dots */
+      #break-dots {
+        display: flex;
+        gap: 8px;
+      }
+      .break-dot {
+        width: 8px; height: 8px;
+        border-radius: 50%;
+        background: var(--border);
+        transition: background 0.3s;
+      }
+      .break-dot.active  { background: var(--accent2); }
+      .break-dot.done    { background: var(--accent); }
+
+      /* Visual area */
+      #break-visual {
+        width: 100%;
+        min-height: 140px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+
+      /* GIF placeholder (shown when src is empty / broken) */
+      .break-gif-wrap {
+        position: relative;
+        width: 130px; height: 130px;
+      }
+      .break-gif {
+        width: 100%; height: 100%;
+        object-fit: contain;
+        border-radius: 12px;
+      }
+      .break-gif-placeholder {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border: 2px dashed var(--border);
+        border-radius: 12px;
+        background: rgba(99,102,241,0.07);
+        padding: 10px;
+      }
+      .break-gif-placeholder .break-gif-emoji { font-size: 38px; line-height: 1; }
+      .break-gif-placeholder p {
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.4;
+        margin: 0;
+      }
+      .break-gif-placeholder small {
+        font-size: 9px;
+        color: var(--border);
+        font-family: monospace;
+      }
+      /* Hide placeholder once a real GIF loads */
+      .break-gif:not([src=""]):not([src]) + .break-gif-placeholder { display: none; }
+
+      /* Breathing circle */
+      .breathe-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+      .breathe-circle {
+        width: 90px; height: 90px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 35%, #818cf8, #6366f1 50%, #4f46e5);
+        box-shadow: 0 0 30px rgba(99,102,241,0.55);
+        animation: breathe 5s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        0%, 100% { transform: scale(1);    opacity: 0.75; box-shadow: 0 0 20px rgba(99,102,241,0.4); }
+        50%       { transform: scale(1.45); opacity: 1;    box-shadow: 0 0 48px rgba(99,102,241,0.75); }
+      }
+      .breathe-label {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      /* ── Stick figure character ─────────────────── */
+      .sf-scene {
+        position: relative;
+        width: 140px;
+        height: 150px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      /* Glowing breath background (used in deep-breathing step) */
+      .sf-breath-bg {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(99,102,241,0.28), transparent 70%);
+        transform: scale(0.7);
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .stick-figure {
+        position: relative;
+        width: 80px;
+        height: 140px;
+        flex-shrink: 0;
+      }
+
+      .sf-head {
+        position: absolute;
+        top: 0; left: 50%;
+        transform: translateX(-50%);
+        width: 26px; height: 26px;
+        border-radius: 50%;
+        border: 3px solid #818cf8;
+      }
+
+      /* Vertical torso bar */
+      .sf-torso {
+        position: absolute;
+        top: 29px; left: 50%;
+        transform: translateX(-50%);
+        width: 4px; height: 46px;
+        background: #818cf8;
+        border-radius: 2px;
+      }
+
+      /* ── Per-element overrides so animation transforms don't conflict ─ */
+      /* Positioning uses calc() instead of transform:translateX so the
+         animation keyframes have exclusive control of the transform property */
+      #head {
+        display: inline-block;
+        width: 26px; height: 26px;
+        left: calc(50% - 13px); /* half of 26px */
+        transform: none;
+        transform-origin: bottom center;
+      }
+      #torso {
+        display: inline-block;
+        width: 80px; height: 80px;
+        left: calc(50% - 40px); /* half of 80px */
+        transform: none;
+        transform-origin: center center;
+        border-radius: 50%;
+      }
+      #arm-left {
+        display: inline-block;
+        width: 30px; height: 4px;
+      }
+      #arm-right {
+        display: inline-block;
+        width: 30px; height: 4px;
+      }
+
+      /* Two independent arm divs — left and right — for per-arm animation */
+      .sf-arm-left {
+        position: absolute;
+        top: 38px;
+        left: calc(50% - 30px);
+        width: 30px; height: 4px;
+        background: #818cf8;
+        border-radius: 2px;
+        transform-origin: right center;
+      }
+      .sf-arm-right {
+        position: absolute;
+        top: 38px;
+        left: 50%;
+        width: 30px; height: 4px;
+        background: #818cf8;
+        border-radius: 2px;
+        transform-origin: left center;
+      }
+
+      /* neckRoll — applied directly to #head */
+      @keyframes neckRoll {
+        0%   { transform: translate(calc(-50% +  0px),   0px); }
+        25%  { transform: translate(calc(-50% + 10px),  -5px); }
+        50%  { transform: translate(calc(-50% +  0px), -11px); }
+        75%  { transform: translate(calc(-50% - 10px),  -5px); }
+        100% { transform: translate(calc(-50% +  0px),   0px); }
+      }
+      .neckRoll { animation: neckRoll 3s ease-in-out infinite; }
+
+      /* overheadReach — applied directly to #arm-left and #arm-right */
+      @keyframes overheadReachLeft {
+        0%, 100% { transform: rotate(0deg);   }
+        50%      { transform: rotate(-75deg); }
+      }
+      @keyframes overheadReachRight {
+        0%, 100% { transform: rotate(0deg);  }
+        50%      { transform: rotate(75deg); }
+      }
+      #arm-left.overheadReach  { animation: overheadReachLeft  1.5s ease-in-out infinite; }
+      #arm-right.overheadReach { animation: overheadReachRight 1.5s ease-in-out infinite; }
+
+      /* Two angled legs from the torso base */
+      .sf-leg-left,
+      .sf-leg-right {
+        position: absolute;
+        top: 73px; left: calc(50% - 2px);
+        width: 4px; height: 42px;
+        background: #818cf8;
+        border-radius: 2px;
+        transform-origin: top center;
+      }
+      .sf-leg-left  { transform: rotate(20deg); }
+      .sf-leg-right { transform: rotate(-20deg); }
+
+      /* ── Step 1: Neck Rolls ─────────────────────── */
+      /* Head traces a slow oval path */
+      .sf-anim-neck .sf-head {
+        animation: sfNeckRoll 3s ease-in-out infinite;
+      }
+      @keyframes sfNeckRoll {
+        0%   { transform: translate(calc(-50% +  0px),   0px); }
+        25%  { transform: translate(calc(-50% + 10px),  -5px); }
+        50%  { transform: translate(calc(-50% +  0px), -11px); }
+        75%  { transform: translate(calc(-50% - 10px),  -5px); }
+        100% { transform: translate(calc(-50% +  0px),   0px); }
+      }
+
+      /* ── Step 2: Shoulder Shrugs ───────────────── */
+      /* Shoulders rise toward the ears; head barely moves */
+      .sf-anim-shrug .sf-shoulders {
+        animation: sfShrug 1.6s ease-in-out infinite;
+      }
+      @keyframes sfShrug {
+        0%, 100% { transform: translateX(-50%) translateY(0px);   }
+        40%, 60%  { transform: translateX(-50%) translateY(-20px); }
+      }
+      /* Head dips just slightly so shoulders visibly close the gap */
+      .sf-anim-shrug .sf-head {
+        animation: sfShrugHead 1.6s ease-in-out infinite;
+      }
+      @keyframes sfShrugHead {
+        0%, 100% { transform: translateX(-50%) translateY(0px); }
+        40%, 60%  { transform: translateX(-50%) translateY(4px); }
+      }
+
+      /* ── Direct-class exercise animations ──────── */
+      @keyframes roll {
+        0%   { transform: rotate(0deg);   }
+        25%  { transform: rotate(20deg);  }
+        75%  { transform: rotate(-20deg); }
+        100% { transform: rotate(0deg);   }
+      }
+      @keyframes shrug {
+        0%   { transform: translateY(0);     }
+        50%  { transform: translateY(-10px); }
+        100% { transform: translateY(0);     }
+      }
+      @keyframes orbBreathe {
+        0%   { transform: scale(1);   box-shadow: 0 0 20px #a855f7; }
+        50%  { transform: scale(1.5); box-shadow: 0 0 60px #d8b4fe; }
+        100% { transform: scale(1);   box-shadow: 0 0 20px #a855f7; }
+      }
+      .neckRoll  { animation: roll       2s   ease-in-out infinite; }
+      .shrugMove { animation: shrug      1.5s ease-in-out infinite; }
+      .orbActive { animation: orbBreathe 3s   ease-in-out infinite; }
+
+      /* ── Step 3: Deep Breathing ────────────────── */
+      /* Whole figure gently inflates and deflates on each breath */
+      .sf-anim-breathe .stick-figure {
+        transform-origin: bottom center;
+        animation: sfInhale 5s ease-in-out infinite;
+      }
+      @keyframes sfInhale {
+        0%, 100% { transform: scale(1);    }
+        50%       { transform: scale(1.12); }
+      }
+      /* Torso stretches downward (belly expanding) */
+      .sf-anim-breathe .sf-torso {
+        transform-origin: top center;
+        animation: sfBelly 5s ease-in-out infinite;
+      }
+      @keyframes sfBelly {
+        0%, 100% { transform: translateX(-50%) scaleY(1);    }
+        50%       { transform: translateX(-50%) scaleY(1.22); }
+      }
+      /* Background glow pulses with each breath */
+      .sf-anim-breathe .sf-breath-bg {
+        animation: sfBreathGlow 5s ease-in-out infinite;
+      }
+      @keyframes sfBreathGlow {
+        0%, 100% { transform: scale(0.75); opacity: 0.12; }
+        50%       { transform: scale(1.4);  opacity: 0.62; }
+      }
+
+      /* Step name & countdown */
+      #break-step-name {
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      #break-step-instruction {
+        font-size: 12px;
+        color: var(--muted);
+        max-width: 300px;
+        line-height: 1.6;
+        margin: 0;
+      }
+      #break-countdown-wrap {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      #break-countdown-num {
+        font-size: 28px;
+        font-weight: 800;
+        color: var(--accent2);
+        display: block;
+        line-height: 1;
+      }
+
+      /* Finish button */
+      #break-finish {
+        display: none;
+        margin-top: 4px;
+        padding: 12px 32px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        border: none;
+        border-radius: 12px;
+        cursor: pointer;
+        letter-spacing: 0.03em;
+        box-shadow: 0 4px 20px rgba(99,102,241,0.42);
+        transition: opacity 0.2s, transform 0.15s;
+      }
+      #break-finish:hover  { opacity: 0.88; transform: translateY(-1px); }
+      #break-finish:active { transform: translateY(0); }
+
+      /* ── Alert toast ─────────────────────────── */
+      #beep-toast {
+        position: absolute;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%) translateY(20px);
+        background: rgba(239,68,68,0.15);
+        border: 1px solid rgba(239,68,68,0.4);
+        border-radius: 10px;
+        padding: 8px 18px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--bad);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.3s, transform 0.3s;
+        white-space: nowrap;
+        z-index: 50;
+      }
+
+      #beep-toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      /* ── Eye distance warning ────────────────── */
+      #eye-warn {
+        position: absolute;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%) translateY(-8px);
+        display: none;
+        align-items: center;
+        gap: 9px;
+        background: rgba(249,115,22,0.15);
+        border: 1.5px solid rgba(249,115,22,0.5);
+        border-radius: 12px;
+        padding: 10px 22px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        color: #fb923c;
+        pointer-events: none;
+        z-index: 60;
+        white-space: nowrap;
+        box-shadow: 0 0 30px rgba(249,115,22,0.28);
+        animation: eyeWarnPulse 1.6s ease infinite;
+        transition: opacity 0.25s;
+      }
+
+      #eye-warn.visible {
+        display: flex;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      @keyframes eyeWarnPulse {
+        0%, 100% { box-shadow: 0 0 30px rgba(249,115,22,0.28); }
+        50%       { box-shadow: 0 0 50px rgba(249,115,22,0.55); border-color: rgba(249,115,22,0.8); }
+      }
+
+      /* ── Distance popup modal (10 s too-close delay) ── */
+      #distance-popup {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9000;
+        background: rgba(0,0,0,0.72);
+        align-items: center;
+        justify-content: center;
+      }
+      #distance-popup.visible {
+        display: flex;
+      }
+      #distance-popup-inner {
+        background: #1c1917;
+        border: 2px solid rgba(251,146,60,0.6);
+        border-radius: 20px;
+        padding: 44px 56px;
+        text-align: center;
+        box-shadow: 0 0 60px rgba(249,115,22,0.35);
+        animation: distPopPulse 2s ease infinite;
+        max-width: 420px;
+        width: 90%;
+      }
+      #distance-popup-inner .dp-icon {
+        font-size: 56px;
+        line-height: 1;
+        margin-bottom: 18px;
+      }
+      #distance-popup-inner .dp-title {
+        font-size: 22px;
+        font-weight: 800;
+        color: #fb923c;
+        margin-bottom: 10px;
+        letter-spacing: 0.01em;
+      }
+      #distance-popup-inner .dp-body {
+        font-size: 15px;
+        color: #d6d3d1;
+        line-height: 1.6;
+      }
+      @keyframes distPopPulse {
+        0%, 100% { box-shadow: 0 0 60px rgba(249,115,22,0.35); }
+        50%       { box-shadow: 0 0 90px rgba(249,115,22,0.60); }
+      }
+    </style>
+  </head>
+  <body>
+
+    <div id="shell">
+
+      <!-- Header -->
+      <header id="header">
+        <div id="header-left">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2"/>
+            <line x1="12" y1="7" x2="12" y2="12"/>
+            <line x1="8.5" y1="9" x2="12" y2="11"/>
+            <line x1="15.5" y1="9" x2="12" y2="11"/>
+            <line x1="12" y1="12" x2="9" y2="17"/>
+            <line x1="12" y1="12" x2="15" y2="17"/>
+          </svg>
+          <h1>Posture Tracker</h1>
+        </div>
+        <div id="header-right">
+          <button id="stop-btn">
+            <!-- icon swapped by JS -->
+            <svg id="stop-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <rect x="5" y="5" width="14" height="14" rx="2"/>
+            </svg>
+            <span id="stop-label">Stop Tracking</span>
+          </button>
+          <button id="calibrate-btn">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/>
+            </svg>
+            Calibrate
+          </button>
+          <div id="status-badge">
+            <div id="status-dot"></div>
+            <span id="status-text">Idle</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Video feed -->
+      <div id="video-wrap">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="overlay-canvas"></canvas>
+
+        <div id="start-overlay">
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.7">
+            <circle cx="12" cy="5" r="2"/>
+            <line x1="12" y1="7" x2="12" y2="12"/>
+            <line x1="8.5" y1="9" x2="12" y2="11"/>
+            <line x1="15.5" y1="9" x2="12" y2="11"/>
+            <line x1="12" y1="12" x2="9" y2="17"/>
+            <line x1="12" y1="12" x2="15" y2="17"/>
+            <line x1="9" y1="17" x2="8" y2="21"/>
+            <line x1="15" y1="17" x2="16" y2="21"/>
+          </svg>
+          <p>Enable your webcam to start real-time pose and posture detection.</p>
+          <button id="start-btn">Enable Camera</button>
+        </div>
+
+        <div id="error-overlay">
+          <p id="error-msg">Camera access was denied.</p>
+          <small>Allow camera permissions in your browser and reload.</small>
+        </div>
+
+        <div id="beep-toast">🔔 Posture alert — sit up straight!</div>
+
+        <!-- Eye distance popup modal (shown after 10 s too-close) -->
+        <div id="distance-popup">
+          <div id="distance-popup-inner">
+            <div class="dp-icon">👁️</div>
+            <div class="dp-title">Too Close to Screen!</div>
+            <div class="dp-body">Please move back to a comfortable distance to protect your eyes.</div>
+          </div>
+        </div>
+
+        <!-- Eye distance warning -->
+        <div id="eye-warn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+          Too Close to Screen!
+        </div>
+
+        <!-- Guided micro-break overlay -->
+        <!-- Session-complete modal -->
+        <div id="session-complete-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; justify-content: center; align-items: center;">
+          <div style="background: white; padding: 40px; border-radius: 12px; text-align: center; color: black; max-width: 400px;">
+            <h2 style="margin-top: 0;">Work Session Complete! ⏱️</h2>
+            <p>Great job! It's time to stretch and rest your eyes.</p>
+            <button id="start-break-btn" style="margin-top: 20px; padding: 12px 24px; font-size: 18px; background: #4CAF50; color: white; border: none; border-radius: 8px; cursor: pointer; display: inline-block;">Start Exercises</button>
+          </div>
+        </div>
+
+        <div id="break-overlay">
+          <div id="break-modal">
+            <p id="break-title">Time for a Micro-Break!</p>
+            <div id="break-dots">
+              <div class="break-dot" id="break-dot-0"></div>
+              <div class="break-dot" id="break-dot-1"></div>
+              <div class="break-dot" id="break-dot-2"></div>
+            </div>
+            <div id="break-step-indicator">Step <span id="break-step-num">1</span> of 3</div>
+            <div id="break-visual"></div>
+            <div id="break-step-name">Neck Rolls</div>
+            <p id="break-step-instruction"></p>
+            <div id="break-countdown-wrap">
+              <span id="break-countdown-num">10</span>
+              <div>seconds remaining</div>
+            </div>
+            <button id="break-finish">Finish Break &amp; Resume</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right panel -->
+      <aside id="panel">
+
+        <!-- Session timer card -->
+        <div class="card" id="session-card">
+          <div class="card-label">Session Time</div>
+          <div id="session-clock">00:00:00</div>
+          <div id="session-clock-sub">Active while pose detected</div>
+
+          <div id="session-length-wrap">
+            <div id="session-length-header">
+              <span id="session-length-label">Session Length</span>
+              <span id="session-length-val">8 min</span>
+            </div>
+            <input
+              type="range"
+              id="session-length-slider"
+              min="1" max="60" value="8"
+              step="1"
+            />
+            <div id="session-length-hint">Adjustable only when stopped</div>
+          </div>
+        </div>
+
+        <!-- Posture status card -->
+        <div class="card" id="posture-card">
+          <div class="card-label">Posture Status</div>
+          <div id="posture-status-text" class="prompt">Not calibrated</div>
+          <div id="posture-sub-text">Sit straight and press Calibrate</div>
+        </div>
+
+        <!-- Bad-posture duration gauge -->
+        <div class="card" id="gauge-card">
+          <div class="card-label">Bad Posture Timer</div>
+
+          <div id="gauge-svg-wrap">
+            <svg id="gauge-svg" viewBox="0 0 148 148">
+              <defs>
+                <filter id="gaugeGlow" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="blur"/>
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+              <!-- bg ring -->
+              <circle id="gauge-bg-arc" cx="74" cy="74" r="60"/>
+              <!-- fill arc — circumference = 2π×60 ≈ 376.99 -->
+              <circle id="gauge-fill-arc" cx="74" cy="74" r="60"
+                stroke-dasharray="376.99"
+                stroke-dashoffset="376.99"/>
+            </svg>
+            <div id="gauge-center">
+              <span id="gauge-time">0.0</span>
+              <span id="gauge-unit">seconds</span>
+            </div>
+          </div>
+
+          <div id="alert-bar-wrap">
+            <div id="alert-bar"></div>
+          </div>
+          <div id="gauge-caption" style="margin-top:8px">Alert triggers at 5 s</div>
+        </div>
+
+        <!-- Session stats card -->
+        <div class="card">
+          <div class="card-label">Session Stats</div>
+          <div class="stat-row">
+            <span class="key">FPS</span>
+            <span class="val" id="fps-val">—</span>
+          </div>
+          <div class="stat-row">
+            <span class="key">Landmarks</span>
+            <span class="val" id="lm-val">—</span>
+          </div>
+          <div class="stat-row">
+            <span class="key">Nose→Shoulder</span>
+            <span class="val" id="dist-val">—</span>
+          </div>
+          <div class="stat-row">
+            <span class="key">Baseline</span>
+            <span class="val" id="baseline-val">—</span>
+          </div>
+          <div class="stat-row">
+            <span class="key">Bad posture events</span>
+            <span class="val" id="events-val">0</span>
+          </div>
+        </div>
+
+      </aside>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+    <script>
+      /* ── Session-end chime — defined first so the session timer can always call it ── */
+      window.playGentleChime = function() {
+        try {
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!window._chimeAudioCtx) window._chimeAudioCtx = new AudioCtx();
+          var ac = window._chimeAudioCtx;
+          var resume = ac.state === 'suspended' ? ac.resume() : Promise.resolve();
+          resume.then(function() {
+            var osc  = ac.createOscillator();
+            var gain = ac.createGain();
+            osc.connect(gain);
+            gain.connect(ac.destination);
+            osc.type = 'sine';
+            var now = ac.currentTime;
+            osc.frequency.setValueAtTime(440,    now);        // A4
+            osc.frequency.setValueAtTime(554.37, now + 0.2);  // C#5
+            gain.gain.setValueAtTime(1, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+            osc.start(now);
+            osc.stop(now + 1.5);
+          });
+        } catch(e) { /* silently ignore */ }
+      };
+
+      /* ── DOM refs ─────────────────────────────── */
+      const videoEl         = document.getElementById('webcam');
+      const canvasEl        = document.getElementById('overlay-canvas');
+      const ctx             = canvasEl.getContext('2d');
+      const startOverlay    = document.getElementById('start-overlay');
+      const errorOverlay    = document.getElementById('error-overlay');
+      const errorMsg        = document.getElementById('error-msg');
+      const statusDot       = document.getElementById('status-dot');
+      const statusText      = document.getElementById('status-text');
+      const startBtn        = document.getElementById('start-btn');
+      const calibrateBtn    = document.getElementById('calibrate-btn');
+
+      const postureStatusEl = document.getElementById('posture-status-text');
+      const postureSubEl    = document.getElementById('posture-sub-text');
+      const startBreakBtn        = document.getElementById('start-break-btn');
+      const sessionCompleteModal = document.getElementById('session-complete-modal');
+
+      const gaugeArc        = document.getElementById('gauge-fill-arc');
+      const gaugeTimeEl     = document.getElementById('gauge-time');
+      const alertBar        = document.getElementById('alert-bar');
+      const gaugeCaptionEl  = document.getElementById('gauge-caption');
+      const beepToast       = document.getElementById('beep-toast');
+
+      const fpsVal          = document.getElementById('fps-val');
+      const lmVal           = document.getElementById('lm-val');
+      const distVal         = document.getElementById('dist-val');
+      const baselineEl      = document.getElementById('baseline-val');
+      const eventsVal       = document.getElementById('events-val');
+
+      const sessionClockEl    = document.getElementById('session-clock');
+      const breakOverlay        = document.getElementById('break-overlay');
+      const breakFinishBtn      = document.getElementById('break-finish');
+      const breakVisual         = document.getElementById('break-visual');
+      const breakStepName       = document.getElementById('break-step-name');
+      const breakStepInstruct   = document.getElementById('break-step-instruction');
+      const breakStepNum        = document.getElementById('break-step-num');
+      const breakCountdownNum   = document.getElementById('break-countdown-num');
+      const breakDots           = [0,1,2].map(i => document.getElementById(`break-dot-${i}`));
+      const sessionLenSlider  = document.getElementById('session-length-slider');
+      const sessionLenVal     = document.getElementById('session-length-val');
+
+      const stopBtn         = document.getElementById('stop-btn');
+      const stopLabel       = document.getElementById('stop-label');
+      const stopIcon        = document.getElementById('stop-icon');
+      const eyeWarn         = document.getElementById('eye-warn');
+      const distancePopup   = document.getElementById('distance-popup');
+
+      /* ── Constants ───────────────────────────── */
+      const NOSE            = 0;
+      const L_SHOULDER      = 11;
+      const R_SHOULDER      = 12;
+      const LEFT_EAR        = 7;
+      const RIGHT_EAR       = 8;
+      const SLOUCH_THRESH   = 0.85;
+      const EYE_DIST_THRESH = 1.30;   // 130 % of baseline face width
+      const ALERT_SECS      = 5;
+      const CIRC            = 2 * Math.PI * 60;  // ~376.99
+
+      /* ── State ────────────────────────────────── */
+      let pose              = null;
+      let camera            = null;
+      let latestLandmarks   = null;
+      let baselineDistance  = null;
+      let baselineFaceWidth   = null;
+      let distanceStartTime          = null;   // Date.now() when user first went too close
+      let isDistancePopupVisible     = false;  // true once the 10-s popup has appeared
+      let hasSpokenDistance = false; // speaks voice alert once per too-close incident
+      let pendingCalibrate    = false;
+
+      /* ── Micro-break steps ───────────────────────── */
+      const BREAK_STEPS = [
+        {
+          name: 'Neck Rolls',
+          sfClass: 'sf-anim-neck',
+          instruction: 'Slowly roll your head in a full circle — 3 times each direction.'
+        },
+        {
+          name: 'Overhead Reach',
+          sfClass: '',
+          instruction: 'Reach both arms straight overhead, hold 3 s, then lower. Repeat 4 times.'
+        },
+        {
+          name: 'Deep Breathing',
+          sfClass: 'sf-anim-breathe',
+          type: 'breathe',
+          instruction: 'Breathe in as the circle expands. Breathe out as it contracts.'
+        }
+      ];
+      const STEP_SECS = 10;   // seconds per step
+
+      let microBreakInterval = null;   // setInterval handle for the routine
+      let microBreakStep     = 0;      // current step index (0-based)
+      let microBreakTick     = 0;      // seconds elapsed in current step
+      let isBreakActive      = false;  // pause detection during micro-break
+
+      /* ── Speech voices (async load) ─────────────── */
+      let availableVoices = [];
+      if ('speechSynthesis' in window) {
+        const loadVoices = () => { availableVoices = window.speechSynthesis.getVoices(); };
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+
+        /* macOS Chrome suspends the speech engine after ~15 s of silence.
+           Calling resume() every 10 s keeps it permanently awake. */
+        setInterval(() => window.speechSynthesis.resume(), 10000);
+      }
+
+      /* Robust speak — works around macOS Chrome suspension bug.
+         1. resume() first to wake a suspended engine.
+         2. cancel() to clear any stuck queue.
+         3. 100 ms gap so cancel() settles before speak().
+         4. onerror retries once if the first attempt still fails. */
+      function robustSpeak(utt) {
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.resume();
+        window.speechSynthesis.cancel();
+        utt.onerror = (e) => {
+          console.warn('Speech error:', e.error, '— retrying in 200 ms');
+          setTimeout(() => {
+            window.speechSynthesis.resume();
+            window.speechSynthesis.speak(utt);
+          }, 200);
+        };
+        setTimeout(() => {
+          window.speechSynthesis.resume();
+          window.speechSynthesis.speak(utt);
+        }, 100);
+      }
+
+      let slouchStartTime = null;   // Date.now() timestamp when bad posture began
+      let hasBeeped = false;  // 5 s beep — once per slouch event
+      let hasSpoken = false;  // 10 s voice alert — once per slouch event
+      let badEventCount   = 0;
+
+      const SMOOTHING_FRAMES = 15;
+      let recentDistances  = [];   // rolling window — nose-to-shoulder smoothing
+      let recentFaceWidths = [];   // rolling window — face-width (eye distance) smoothing
+
+      let frameCount        = 0;
+      let lastFpsTime       = performance.now();
+
+      /* ── Session timer state ─────────────────── */
+      let sessionSecs       = 0;
+      let breakShown        = false;
+      let sessionInterval   = null;
+
+      /* Dynamic session length — reads slider, converts minutes → seconds */
+      function getBreakSecs() {
+        return parseInt(sessionLenSlider.value, 10) * 60;
+      }
+
+      /* Keep the slider's label and fill-track in sync */
+      function syncSliderUI() {
+        const mins = parseInt(sessionLenSlider.value, 10);
+        sessionLenVal.textContent = mins + ' min';
+        const pct = ((mins - 1) / (60 - 1)) * 100;
+        sessionLenSlider.style.setProperty('--fill', pct.toFixed(1) + '%');
+      }
+
+      sessionLenSlider.addEventListener('input', syncSliderUI);
+      syncSliderUI(); // initialise on load
+
+      /* ── Session timer helpers ───────────────── */
+      function formatClock(secs) {
+        const h = Math.floor(secs / 3600);
+        const m = Math.floor((secs % 3600) / 60);
+        const s = secs % 60;
+        return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+      }
+
+      /* ── Break chime (distinct from bad-posture beep) ──
+         Plays a gentle three-note ascending chime: C5 → E5 → G5            */
+      function chimeBreak() {
+        try {
+          const ac = getAudioCtx();
+          const notes = [523.25, 659.25, 783.99];   // C5, E5, G5
+          notes.forEach((freq, i) => {
+            const osc  = ac.createOscillator();
+            const gain = ac.createGain();
+            osc.connect(gain);
+            gain.connect(ac.destination);
+            osc.type = 'triangle';
+            osc.frequency.value = freq;
+            const t0 = ac.currentTime + i * 0.28;
+            gain.gain.setValueAtTime(0.0001, t0);
+            gain.gain.exponentialRampToValueAtTime(0.22, t0 + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+            osc.start(t0);
+            osc.stop(t0 + 0.75);
+          });
+        } catch (e) { /* silently ignore */ }
+      }
+
+      /* ── Desktop notification ─────────────────── */
+      function startSessionTimer() {
+        if (sessionInterval) return;
+        sessionInterval = setInterval(() => {
+          if (!latestLandmarks) return;   // only tick while pose is detected
+          sessionSecs++;
+          sessionClockEl.textContent = formatClock(sessionSecs);
+          if (!breakShown && sessionSecs >= getBreakSecs()) {
+            breakShown = true;
+            clearInterval(sessionInterval);
+            sessionInterval = null;
+            /* Stop camera, anti-sleep audio, and all posture tracking */
+            stopTracking();
+            /* Play gentle chime then surface the session-complete modal */
+            playGentleChime();
+            sessionCompleteModal.style.display = 'flex';
+          }
+        }, 1000);
+      }
+
+      /* ── Micro-break logic ────────────────────────── */
+      function buildStepVisual(step) {
+        if (step.type === 'breathe') {
+          return `<div class="breathe-wrap">
+            <div class="breathe-circle"></div>
+            <p class="breathe-label">Breathe with the circle</p>
+          </div>`;
+        }
+        return `<div class="sf-scene">
+          <div class="sf-breath-bg"></div>
+          <div class="stick-figure">
+            <div class="sf-head"      id="head"></div>
+            <div class="sf-torso"     id="torso"></div>
+            <div class="sf-arm-left"  id="arm-left"></div>
+            <div class="sf-arm-right" id="arm-right"></div>
+            <div class="sf-leg-left"></div>
+            <div class="sf-leg-right"></div>
+          </div>
+        </div>`;
+      }
+
+      function applyBreakAnimations(idx) {
+        var head     = document.getElementById('head');
+        var armLeft  = document.getElementById('arm-left');
+        var armRight = document.getElementById('arm-right');
+        /* Strip any previous animation classes */
+        if (head)     head.classList.remove('neckRoll');
+        if (armLeft)  armLeft.classList.remove('overheadReach');
+        if (armRight) armRight.classList.remove('overheadReach');
+        /* Apply the class for this step */
+        if (idx === 0 && head) {
+          head.classList.add('neckRoll');
+        } else if (idx === 1 && armLeft && armRight) {
+          armLeft.classList.add('overheadReach');
+          armRight.classList.add('overheadReach');
+        }
+      }
+
+      function renderBreakStep(idx) {
+        const step = BREAK_STEPS[idx];
+        breakStepNum.textContent      = idx + 1;
+        breakStepName.textContent     = step.name;
+        breakStepInstruct.textContent = step.instruction;
+        breakCountdownNum.textContent = STEP_SECS;
+        breakVisual.innerHTML         = buildStepVisual(step);
+
+        breakDots.forEach((dot, i) => {
+          dot.className = 'break-dot' + (i < idx ? ' done' : i === idx ? ' active' : '');
+        });
+
+        /* Explicitly apply animation classes to the rendered elements */
+        applyBreakAnimations(idx);
+      }
+
+      function startMicroBreak() {
+        isBreakActive  = true;
+        microBreakStep = 0;
+        microBreakTick = 0;
+        breakFinishBtn.style.display = 'none';
+        renderBreakStep(0);
+        breakOverlay.classList.add('visible');
+
+        clearInterval(microBreakInterval);
+        microBreakInterval = setInterval(() => {
+          microBreakTick++;
+          const secsLeft = STEP_SECS - microBreakTick;
+          breakCountdownNum.textContent = Math.max(0, secsLeft);
+
+          if (microBreakTick >= STEP_SECS) {
+            microBreakTick = 0;
+            microBreakStep++;
+
+            if (microBreakStep >= BREAK_STEPS.length) {
+              /* All steps done — show finish button */
+              clearInterval(microBreakInterval);
+              microBreakInterval = null;
+              breakDots.forEach(dot => { dot.className = 'break-dot done'; });
+              breakStepName.textContent     = 'Great job! 🎉';
+              breakStepInstruct.textContent = 'You completed your micro-break routine.';
+              breakCountdownNum.textContent = '✓';
+              breakVisual.innerHTML         = '<span style="font-size:56px;line-height:1">🎉</span>';
+              breakFinishBtn.style.display  = 'block';
+            } else {
+              renderBreakStep(microBreakStep);
+            }
+          }
+        }, 1000);
+      }
+
+      startBreakBtn.addEventListener('click', () => {
+        document.getElementById('session-complete-modal').style.display = 'none';
+
+        /* Show break overlay and render stick figure so all IDs exist in the DOM */
+        clearInterval(microBreakInterval);
+        microBreakInterval = null;
+        isBreakActive = true;
+        breakOverlay.classList.add('visible');
+
+        breakVisual.innerHTML = `<div id="stickman-container" style="position:relative;width:100px;height:130px;margin:20px auto;">
+          <div id="head"      style="position:absolute;top:0;left:35px;width:30px;height:30px;border:4px solid #8b5cf6;border-radius:50%;box-sizing:border-box;transform-origin:bottom center;"></div>
+          <div id="torso"     style="position:absolute;top:30px;left:48px;width:4px;height:50px;background-color:#8b5cf6;"></div>
+          <div id="arm-left"  style="position:absolute;top:35px;left:18px;width:30px;height:4px;background-color:#8b5cf6;transform-origin:right center;"></div>
+          <div id="arm-right" style="position:absolute;top:35px;left:52px;width:30px;height:4px;background-color:#8b5cf6;transform-origin:left center;"></div>
+          <div id="leg-left"  style="position:absolute;top:80px;left:48px;width:4px;height:40px;background-color:#8b5cf6;transform:rotate(25deg);transform-origin:top center;"></div>
+          <div id="leg-right" style="position:absolute;top:80px;left:48px;width:4px;height:40px;background-color:#8b5cf6;transform:rotate(-25deg);transform-origin:top center;"></div>
+        </div>
+        <div id="breathing-orb" style="display:none;width:80px;height:80px;border-radius:50%;background:radial-gradient(circle,#a855f7,#581c87);margin:45px auto;"></div>`;
+        breakStepName.textContent = 'Exercise: Neck Rolls';
+        breakStepNum.textContent  = '1';
+
+        const head         = document.getElementById('head');
+        const arms         = [document.getElementById('arm-left'), document.getElementById('arm-right')];
+        const stickman     = document.getElementById('stickman-container');
+        const orb          = document.getElementById('breathing-orb');
+        const timerDisplay = breakCountdownNum; /* reuse the existing visible countdown element */
+
+        let timeLeft = 15;
+        timerDisplay.innerText = `Break Time: ${timeLeft}s`;
+
+        /* Ticking clock */
+        const breakInterval = setInterval(() => {
+          timeLeft--;
+          if (timeLeft >= 0) timerDisplay.innerText = `Break Time: ${timeLeft}s`;
+          if (timeLeft <= 0) clearInterval(breakInterval);
+        }, 1000);
+
+        // 1. Neck Rolls (0-5 seconds)
+        head.classList.add('neckRoll');
+
+        // 2. Shrugs (5-10 seconds)
+        setTimeout(() => {
+          head.classList.remove('neckRoll');
+          breakStepName.textContent = 'Exercise: Shoulder Shrugs';
+          breakStepNum.textContent  = '2';
+          arms.forEach(arm => arm && arm.classList.add('shrugMove'));
+        }, 5000);
+
+        // 3. Deep Breathing (10-15 seconds): hide stickman, show shining orb
+        setTimeout(() => {
+          arms.forEach(arm => arm && arm.classList.remove('shrugMove'));
+          breakStepName.textContent = 'Exercise: Deep Breathing';
+          breakStepNum.textContent  = '3';
+          stickman.style.display = 'none';
+          orb.style.display = 'block';
+          orb.classList.add('orbActive');
+        }, 10000);
+
+        // End Break (15 seconds): restore stickman, hide orb
+        setTimeout(() => {
+          orb.classList.remove('orbActive');
+          orb.style.display = 'none';
+          stickman.style.display = 'block';
+          timerDisplay.innerText = 'Ready to Work!';
+          clearInterval(breakInterval);
+          isBreakActive = false;
+          breakOverlay.classList.remove('visible');
+          sessionSecs = 0;
+          breakShown  = false;
+          sessionClockEl.textContent = formatClock(0);
+        }, 15000);
+      });
+
+      breakFinishBtn.addEventListener('click', () => {
+        isBreakActive  = false;
+        clearInterval(microBreakInterval);
+        microBreakInterval = null;
+        /* Clean up any lingering animation classes */
+        var head = document.getElementById('head');
+        var armL = document.getElementById('arm-left');
+        var armR = document.getElementById('arm-right');
+        if (head) head.classList.remove('neckRoll');
+        if (armL) armL.classList.remove('overheadReach');
+        if (armR) armR.classList.remove('overheadReach');
+        breakOverlay.classList.remove('visible');
+        sessionSecs  = 0;
+        breakShown   = false;
+        sessionClockEl.textContent = formatClock(0);
+      });
+
+      /* ── Audio context (lazy-created on user gesture) */
+      let audioCtx = null;
+
+      function getAudioCtx() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        return audioCtx;
+      }
+
+      /* ── Silent audio wake-lock ───────────────────
+         Keeps the JS thread and camera loop fully alive
+         in background tabs by holding a live AudioContext
+         with a zero-gain oscillator. Completely inaudible. */
+      let wakeLockAudioCtx  = null;
+      let wakeLockOscillator = null;
+
+      function startAntiSleepAudio() {
+        try {
+          wakeLockAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          wakeLockOscillator = wakeLockAudioCtx.createOscillator();
+          const gainNode = wakeLockAudioCtx.createGain();
+          gainNode.gain.value = 0;   // completely silent
+          wakeLockOscillator.connect(gainNode);
+          gainNode.connect(wakeLockAudioCtx.destination);
+          wakeLockOscillator.start();
+        } catch (e) { /* silently ignore if unsupported */ }
+      }
+
+      function stopAntiSleepAudio() {
+        try {
+          if (wakeLockOscillator) { wakeLockOscillator.stop(); wakeLockOscillator = null; }
+          if (wakeLockAudioCtx)   { wakeLockAudioCtx.close();  wakeLockAudioCtx  = null; }
+        } catch (e) { /* silently ignore */ }
+      }
+
+      function beep() {
+        try {
+          const ac  = getAudioCtx();
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.type = 'sine';
+          osc.frequency.value = 520;
+          gain.gain.setValueAtTime(0.0001, ac.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.28, ac.currentTime + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.55);
+          osc.start(ac.currentTime);
+          osc.stop(ac.currentTime + 0.6);
+        } catch (e) { /* silently ignore */ }
+      }
+
+      function showToast() {
+        beepToast.classList.add('show');
+        setTimeout(() => beepToast.classList.remove('show'), 3200);
+      }
+
+      /* ── Utilities ───────────────────────────── */
+      function setStatus(state, label) {
+        statusDot.className = state;
+        statusText.textContent = label;
+      }
+
+      function resizeCanvas() {
+        const wrap = document.getElementById('video-wrap');
+        canvasEl.width  = wrap.clientWidth;
+        canvasEl.height = wrap.clientHeight;
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      function updateFps() {
+        frameCount++;
+        const now = performance.now();
+        const elapsed = now - lastFpsTime;
+        if (elapsed >= 500) {
+          fpsVal.textContent = Math.round((frameCount / elapsed) * 1000);
+          frameCount  = 0;
+          lastFpsTime = now;
+        }
+      }
+
+      function getNoseShoulderDist(lm) {
+        const nose = lm[NOSE], ls = lm[L_SHOULDER], rs = lm[R_SHOULDER];
+        if (!nose || !ls || !rs) return null;
+        if (nose.visibility < 0.5 || ls.visibility < 0.4 || rs.visibility < 0.4) return null;
+        return (ls.y + rs.y) / 2 - nose.y;
+      }
+
+      /* Returns geometric distance between ears in normalised coords.
+         As the user leans closer, their face fills more of the frame
+         and this value grows — perfect for proximity detection. */
+      function getFaceWidth(lm) {
+        const le = lm[LEFT_EAR], re = lm[RIGHT_EAR];
+        if (!le || !re) return null;
+        if (le.visibility < 0.3 || re.visibility < 0.3) return null;
+        const dx = le.x - re.x, dy = le.y - re.y;
+        return Math.sqrt(dx * dx + dy * dy);
+      }
+
+      /* Show / hide the eye-distance banner immediately based on current ratio. */
+      function updateEyeWarning(lm) {
+        /* No baseline yet — stay silent */
+        if (baselineFaceWidth === null) {
+          eyeWarn.classList.remove('visible');
+          return;
+        }
+
+        const rawFw = getFaceWidth(lm);
+
+        /* Ears not visible — treat as safe */
+        if (rawFw === null) {
+          eyeWarn.classList.remove('visible');
+          distancePopup.classList.remove('visible');
+          distanceStartTime      = null;
+          isDistancePopupVisible = false;
+          hasSpokenDistance      = false;
+          return;
+        }
+
+        /* Smooth face width over SMOOTHING_FRAMES to kill proximity jitter */
+        recentFaceWidths.push(rawFw);
+        if (recentFaceWidths.length > SMOOTHING_FRAMES) recentFaceWidths.shift();
+        const fw = recentFaceWidths.reduce((s, v) => s + v, 0) / recentFaceWidths.length;
+
+        const tooClose = fw / baselineFaceWidth > EYE_DIST_THRESH;
+
+        if (tooClose) {
+          /* Show banner immediately */
+          eyeWarn.classList.add('visible');
+
+          /* Start timer on first too-close frame */
+          if (distanceStartTime === null) distanceStartTime = Date.now();
+
+          const elapsed = (Date.now() - distanceStartTime) / 1000;
+
+          /* Show modal popup after 10 continuous seconds */
+          if (elapsed >= 10 && !isDistancePopupVisible) {
+            isDistancePopupVisible = true;
+            distancePopup.classList.add('visible');
+          }
+
+          /* Speak voice alert once per incident after 10 continuous seconds */
+          if (elapsed >= 10 && !hasSpokenDistance) {
+            hasSpokenDistance = true;
+            window.speechSynthesis.cancel();
+            const distUtter = new SpeechSynthesisUtterance('Get back, you are too close to the screen');
+            window.speechSynthesis.speak(distUtter);
+          }
+        } else {
+          /* Safe distance restored — hide banner and popup, reset all state */
+          eyeWarn.classList.remove('visible');
+          distancePopup.classList.remove('visible');
+          distanceStartTime      = null;
+          isDistancePopupVisible = false;
+          hasSpokenDistance      = false;
+        }
+      }
+
+      /* ── Gauge update ─────────────────────────── */
+      function updateGauge() {
+        if (slouchStartTime === null) {
+          /* No active slouch — reset gauge visuals only */
+          gaugeArc.style.strokeDashoffset = CIRC;
+          gaugeArc.style.stroke           = '#ef4444';
+          alertBar.style.width            = '0%';
+          gaugeTimeEl.className           = '';
+          gaugeTimeEl.textContent         = '0.0';
+          gaugeCaptionEl.textContent      = 'Alert triggers at 5 s';
+          return;
+        }
+
+        const elapsedSlouch = (Date.now() - slouchStartTime) / 1000;
+        const clamped = Math.min(elapsedSlouch, ALERT_SECS);
+        const frac    = clamped / ALERT_SECS;
+
+        gaugeArc.style.strokeDashoffset = CIRC * (1 - frac);
+        const g = Math.round(158 * (1 - frac));
+        gaugeArc.style.stroke = `rgb(239,${g},68)`;
+        alertBar.style.width  = (frac * 100) + '%';
+
+        gaugeTimeEl.textContent    = elapsedSlouch.toFixed(1);
+        gaugeTimeEl.className      = 'bad';
+        gaugeCaptionEl.textContent = elapsedSlouch >= ALERT_SECS
+          ? '⚠ Alert fired!'
+          : 'Alert triggers at 5 s';
+
+        /* ── 5 s: beep ─────────────────────────── */
+        if (elapsedSlouch >= 5 && !hasBeeped) {
+          hasBeeped = true;
+          badEventCount++;
+          eventsVal.textContent = badEventCount;
+          beep();
+          showToast();
+        }
+
+        /* ── 10 s: voice reminder ───────────────── */
+        if (elapsedSlouch >= 10 && !hasSpoken) {
+          hasSpoken = true;
+          console.log('10 seconds reached: Attempting to speak');
+          if ('speechSynthesis' in window) {
+            const utt = new SpeechSynthesisUtterance('Get in good posture, please.');
+            const femaleKeywords = ['female', 'samantha', 'zira', 'google uk english female'];
+            const femaleVoice = availableVoices.find(v =>
+              femaleKeywords.some(kw => v.name.toLowerCase().includes(kw))
+            );
+            if (femaleVoice) utt.voice = femaleVoice;
+            utt.pitch  = 1.1;
+            utt.rate   = 0.9;
+            utt.volume = 1;
+            robustSpeak(utt);
+          }
+        }
+      }
+
+      /* ── Posture banner ───────────────────────── */
+      function updatePostureBanner(currentDist, nowMs) {
+        if (currentDist !== null) distVal.textContent = currentDist.toFixed(3);
+
+        if (baselineDistance === null) {
+          postureStatusEl.className = 'prompt';
+          postureStatusEl.textContent = 'Not calibrated';
+          postureSubEl.textContent    = 'Sit straight and press Calibrate';
+          slouchStartTime = null; hasBeeped = false; hasSpoken = false;
+          updateGauge();
+          return;
+        }
+
+        if (currentDist === null) {
+          postureStatusEl.className = 'prompt';
+          postureStatusEl.textContent = 'No detection';
+          postureSubEl.textContent    = 'Make sure head & shoulders are visible';
+          slouchStartTime = null; hasBeeped = false; hasSpoken = false;
+          updateGauge();
+          return;
+        }
+
+        const ratio = currentDist / baselineDistance;
+
+        if (ratio < SLOUCH_THRESH) {
+          postureStatusEl.className = 'bad';
+          postureStatusEl.textContent = '⚠ Bad Posture';
+          postureSubEl.textContent    = `${Math.round(ratio * 100)}% of baseline`;
+
+          /* BAD POSTURE — start timer if not already running */
+          if (slouchStartTime === null) {
+            slouchStartTime = Date.now();
+          }
+        } else {
+          /* GOOD POSTURE — reset all slouch state */
+          postureStatusEl.className = 'good';
+          postureStatusEl.textContent = '✓ Good Posture';
+          postureSubEl.textContent    = `${Math.round(ratio * 100)}% of baseline`;
+          slouchStartTime = null;
+          hasBeeped       = false;
+          hasSpoken       = false;
+        }
+
+        updateGauge();
+      }
+
+      /* ── Skeleton drawing ─────────────────────── */
+      function drawResults(results) {
+        if (isBreakActive) return;
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+        latestLandmarks = results.poseLandmarks || null;
+        const nowMs = performance.now();
+
+        if (!results.poseLandmarks) {
+          lmVal.textContent = '0';
+          updatePostureBanner(null, nowMs);
+          updateFps();
+          return;
+        }
+
+        const landmarks = results.poseLandmarks;
+        const W = canvasEl.width, H = canvasEl.height;
+
+        if (pendingCalibrate) {
+          const d = getNoseShoulderDist(landmarks);
+          if (d !== null && d > 0) {
+            baselineDistance = d;
+            baselineEl.textContent = d.toFixed(3);
+
+            /* Also capture face-width baseline at the same moment */
+            const fw = getFaceWidth(landmarks);
+            if (fw !== null && fw > 0) baselineFaceWidth = fw;
+
+            /* Clear smoothing windows so stale pre-calibration frames don't bias readings */
+            recentDistances  = [];
+            recentFaceWidths = [];
+            pendingCalibrate = false;
+            calibrateBtn.classList.add('flash');
+            setTimeout(() => calibrateBtn.classList.remove('flash'), 650);
+          }
+        }
+
+        const POSE_CONNECTIONS = window.POSE_CONNECTIONS;
+        if (POSE_CONNECTIONS) {
+          ctx.save();
+          for (const [si, ei] of POSE_CONNECTIONS) {
+            const s = landmarks[si], e = landmarks[ei];
+            if (!s || !e || s.visibility < 0.3 || e.visibility < 0.3) continue;
+
+            const alpha = Math.min(s.visibility, e.visibility);
+            const sx = s.x * W, sy = s.y * H;
+            const ex = e.x * W, ey = e.y * H;
+            const grad = ctx.createLinearGradient(sx, sy, ex, ey);
+
+            const isArm = (si >= 11 && si <= 22) || (ei >= 11 && ei <= 22);
+            const isLeg = (si >= 23 && si <= 32) || (ei >= 23 && ei <= 32);
+
+            let c1, c2;
+            if (isArm)      { c1 = `rgba(99,102,241,${alpha})`;  c2 = `rgba(139,92,246,${alpha})`; }
+            else if (isLeg) { c1 = `rgba(236,72,153,${alpha})`;  c2 = `rgba(244,114,182,${alpha})`; }
+            else            { c1 = `rgba(34,197,94,${alpha})`;   c2 = `rgba(74,222,128,${alpha})`; }
+
+            grad.addColorStop(0, c1);
+            grad.addColorStop(1, c2);
+
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(ex, ey);
+            ctx.lineWidth   = 2.5;
+            ctx.strokeStyle = grad;
+            ctx.lineCap     = 'round';
+            ctx.shadowBlur  = 6;
+            ctx.shadowColor = c1.replace(/[\d.]+\)$/, '0.5)');
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        let visCount = 0;
+        for (let i = 0; i < landmarks.length; i++) {
+          const lm = landmarks[i];
+          if (!lm || lm.visibility < 0.3) continue;
+          visCount++;
+
+          const x = lm.x * W, y = lm.y * H;
+          const r = lm.visibility > 0.8 ? 4.5 : 3;
+
+          const isFace = i <= 10;
+          const isArm  = i >= 11 && i <= 22;
+
+          let fill, glow;
+          if (isFace)      { fill = '#facc15'; glow = 'rgba(250,204,21,0.55)'; }
+          else if (isArm)  { fill = '#a5b4fc'; glow = 'rgba(165,180,252,0.55)'; }
+          else if (i >= 23){ fill = '#f9a8d4'; glow = 'rgba(249,168,212,0.55)'; }
+          else             { fill = '#86efac'; glow = 'rgba(134,239,172,0.55)'; }
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fillStyle  = fill;
+          ctx.shadowBlur = 10;
+          ctx.shadowColor = glow;
+          ctx.fill();
+          ctx.restore();
+        }
+
+        /* Dashed ring on key posture landmarks */
+        for (const idx of [NOSE, L_SHOULDER, R_SHOULDER]) {
+          const lm = landmarks[idx];
+          if (!lm || lm.visibility < 0.4) continue;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lm.x * W, lm.y * H, 9, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([3, 4]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        lmVal.textContent = visCount;
+
+        /* Smooth nose-shoulder distance over SMOOTHING_FRAMES to kill threshold jitter */
+        const rawDist = getNoseShoulderDist(landmarks);
+        if (rawDist !== null) {
+          recentDistances.push(rawDist);
+          if (recentDistances.length > SMOOTHING_FRAMES) recentDistances.shift();
+        }
+        const avgDist = recentDistances.length > 0
+          ? recentDistances.reduce((s, v) => s + v, 0) / recentDistances.length
+          : null;
+        updatePostureBanner(avgDist, nowMs);
+        updateEyeWarning(landmarks);
+        updateFps();
+      }
+
+      /* ── Calibrate ────────────────────────────── */
+      calibrateBtn.addEventListener('click', () => {
+        /* Warm up AudioContext on the user gesture so beep works later */
+        getAudioCtx();
+
+        /* Unlock Web Speech API on user gesture so the 10-s alert can play */
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+        }
+
+        if (!latestLandmarks) return;
+        const d = getNoseShoulderDist(latestLandmarks);
+        if (d === null || d <= 0) {
+          postureStatusEl.className = 'prompt';
+          postureStatusEl.textContent = 'Head & shoulders not detected';
+          return;
+        }
+        pendingCalibrate = true;
+      });
+
+      /* ── MediaPipe init ───────────────────────── */
+      /* ── MediaPipe Pose — initialised ONCE, never recreated ─────────
+         Re-creating the Pose instance after stop/resume causes an
+         Emscripten/WASM crash ("Module.arguments has been replaced").
+         We create it here at script-load time and reuse it forever.   */
+      pose = new Pose({
+        locateFile: (file) =>
+          `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+      });
+      pose.setOptions({
+        modelComplexity: 1,
+        smoothLandmarks: true,
+        enableSegmentation: false,
+        smoothSegmentation: false,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+      pose.onResults(drawResults);
+
+      /* ── Start the webcam feed (called on first start and on resume) */
+      function startCamera() {
+        setStatus('loading', 'Loading model…');
+
+        camera = new Camera(videoEl, {
+          onFrame: async () => { await pose.send({ image: videoEl }); },
+          width: 1280,
+          height: 720
+        });
+
+        camera.start()
+          .then(() => {
+            setStatus('active', 'Detecting');
+            startOverlay.classList.add('hidden');
+            calibrateBtn.classList.add('visible');
+            stopBtn.classList.add('visible');
+            sessionLenSlider.disabled = true;
+            startSessionTimer();
+          })
+          .catch((err) => {
+            console.error(err);
+            setStatus('error', 'Error');
+            errorMsg.textContent = 'Camera access failed: ' + (err.message || 'unknown error');
+            errorOverlay.classList.add('visible');
+          });
+      }
+
+      /* ── Stop / Resume tracking ──────────────── */
+      const STOP_ICON_SVG   = '<rect x="5" y="5" width="14" height="14" rx="2"/>';
+      const RESUME_ICON_SVG = '<polygon points="6,4 20,12 6,20"/>';
+
+      let trackingStopped = false;
+
+      function stopTracking() {
+        trackingStopped = true;
+        stopAntiSleepAudio();
+
+        if (camera) { camera.stop(); camera = null; }
+        latestLandmarks = null;
+
+        /* Clear bad-posture state */
+        slouchStartTime  = null;
+        hasBeeped = false;
+        hasSpoken = false;
+        recentDistances  = [];
+        recentFaceWidths = [];
+        updateGauge();
+
+        /* Clear micro-break routine and overlay */
+        clearInterval(microBreakInterval);
+        microBreakInterval = null;
+        breakOverlay.classList.remove('visible');
+
+        /* Clear eye-distance warning, popup, and their state */
+        eyeWarn.classList.remove('visible');
+        distancePopup.classList.remove('visible');
+        distanceStartTime      = null;
+        isDistancePopupVisible = false;
+        hasSpokenDistance      = false;
+
+        /* Clear canvas */
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+        /* Reset posture display */
+        postureStatusEl.className = 'prompt';
+        postureStatusEl.textContent = 'Tracking paused';
+        postureSubEl.textContent = 'Click Resume to continue';
+
+        setStatus('', 'Paused');
+        calibrateBtn.classList.remove('visible');
+        sessionLenSlider.disabled = false;
+        syncSliderUI();
+
+        stopLabel.textContent = 'Resume Tracking';
+        stopIcon.innerHTML    = RESUME_ICON_SVG;
+        stopBtn.classList.add('resuming');
+      }
+
+      function resumeTracking() {
+        trackingStopped = false;
+        sessionLenSlider.disabled = true;
+        stopLabel.textContent = 'Stop Tracking';
+        stopIcon.innerHTML    = STOP_ICON_SVG;
+        stopBtn.classList.remove('resuming');
+        startCamera();
+      }
+
+      stopBtn.addEventListener('click', () => {
+        if (trackingStopped) {
+          resumeTracking();
+        } else {
+          stopTracking();
+        }
+      });
+
+      /* ── Start button ─────────────────────────── */
+      startBtn.addEventListener('click', () => {
+        startOverlay.classList.add('hidden');
+        setStatus('loading', 'Starting camera…');
+        getAudioCtx();          // warm up AudioContext on user gesture
+        startAntiSleepAudio();  // silent wake-lock to prevent background tab throttling
+        /* Unlock Web Speech API on user gesture so the 10-s alert can play */
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+        }
+
+        navigator.mediaDevices.getUserMedia({ video: true })
+          .then((stream) => {
+            stream.getTracks().forEach(t => t.stop());
+            startCamera();
+          })
+          .catch((err) => {
+            console.error(err);
+            setStatus('error', 'Denied');
+            startOverlay.classList.remove('hidden');
+            errorMsg.textContent = 'Camera permission denied. Allow access and try again.';
+            errorOverlay.classList.add('visible');
+          });
+      });
+
+    </script>
+
+  </body>
+</html>
